@@ -19,7 +19,12 @@ from app import main
 from app.analysis.framework import RepObservation, build_rep_result
 from app.analysis_contract import ERROR_MESSAGES, AnalysisResult
 from app.keypoints.extract import DEFAULT_MODEL
-from app.keypoints.video import NormalizeError, VideoError, VideoTimeoutError
+from app.keypoints.video import (
+    NormalizeError,
+    VideoError,
+    VideoTimeoutError,
+    VideoTooLongError,
+)
 from app.main import app
 
 # Calls the app directly in memory: no server or network needed.
@@ -91,6 +96,20 @@ def test_stub_returns_a_hold_time_for_a_hold_exercise(exercise: str) -> None:
     assert result.analyzer_version == main.STUB_VERSION
 
 
+def keypoint_data(people: list[int], fps: float = 15.0) -> dict[str, Any]:
+    """Keypoint data with this many people in each frame."""
+    frames = [
+        {
+            "index": index,
+            "time_seconds": round(index / fps, 3),
+            "landmarks": {"nose": [0.5, 0.5, 1, 1]} if count else None,
+            "people": count,
+        }
+        for index, count in enumerate(people)
+    ]
+    return {"video": {"fps": fps, "frame_count": len(frames)}, "frames": frames}
+
+
 def fake_analyzer(keypoints: dict[str, Any], version: str) -> AnalysisResult:
     """Stands in for a real analyzer: one rep, whatever the keypoints say."""
     return build_rep_result([RepObservation(0, 3)], {}, version)
@@ -106,8 +125,7 @@ def fake_exercise(monkeypatch: pytest.MonkeyPatch) -> str:
 @pytest.fixture
 def pipeline(monkeypatch: pytest.MonkeyPatch, fake_exercise: str) -> dict[str, Any]:
     """Replace the download and keypoint steps; tests set what extraction returns."""
-    frame = {"index": 0, "time_seconds": 0.0, "landmarks": {"nose": [0.5, 0.5, 1, 1]}}
-    calls: dict[str, Any] = {"keypoints": {"frames": [frame]}}
+    calls: dict[str, Any] = {"keypoints": keypoint_data(people=[1] * 75)}
 
     def fake_download(url: str, target: Path) -> None:
         target.write_bytes(b"video")
@@ -161,6 +179,7 @@ def test_a_temp_folder_failure_is_a_failed_result_not_a_500(
     ("problem", "error_code"),
     [
         (VideoError("not a video"), "video_unreadable"),
+        (VideoTooLongError("1900 frames"), "too_long"),  # before pose detection
         (VideoTimeoutError("too slow"), "analysis_error"),  # not the patient's fault
         (NormalizeError("full disk"), "analysis_error"),  # not the patient's fault
         (RuntimeError("bug"), "analysis_error"),
@@ -180,13 +199,85 @@ def test_keypoint_failures_return_a_failed_result(
 def test_a_video_with_nobody_in_it_fails_with_no_person(
     pipeline: dict[str, Any], fake_exercise: str
 ) -> None:
-    for frame in pipeline["keypoints"]["frames"]:
-        frame["landmarks"] = None
+    pipeline["keypoints"] = keypoint_data(people=[0] * 75)
 
     result = analyze(fake_exercise)
 
     assert result.error_code == "no_person"
     assert result.error_message == ERROR_MESSAGES["no_person"]
+
+
+@pytest.mark.parametrize(
+    ("frames", "error_code"),
+    [
+        (43, "too_short"),  # 2.87 seconds
+        (44, None),  # one frame short of 3 seconds: ffmpeg's rounding
+        (45, None),  # exactly 3 seconds
+        (1800, None),  # exactly 2 minutes
+        (1801, None),  # one frame over 2 minutes: ffmpeg's rounding
+        (1802, "too_long"),  # ffmpeg keeps up to 121 seconds, so this can happen
+    ],
+)
+def test_video_length_is_checked(
+    pipeline: dict[str, Any], fake_exercise: str, frames: int, error_code: str | None
+) -> None:
+    pipeline["keypoints"] = keypoint_data(people=[1] * frames)
+
+    result = analyze(fake_exercise)
+
+    assert result.error_code == error_code
+    if error_code:
+        assert result.error_message == ERROR_MESSAGES[error_code]
+
+
+@pytest.mark.parametrize(
+    ("frames", "error_code"),
+    [
+        (88, "too_short"),  # 2.93 seconds
+        (89, None),  # one frame short of 3 seconds
+        (2700, None),  # 90 seconds: more frames than 2 minutes at 15 fps
+        (3601, None),  # one frame over 2 minutes
+        (3602, "too_long"),
+    ],
+)
+def test_video_length_uses_the_keypoint_data_frame_rate(
+    pipeline: dict[str, Any], fake_exercise: str, frames: int, error_code: str | None
+) -> None:
+    pipeline["keypoints"] = keypoint_data(people=[1] * frames, fps=30.0)
+
+    assert analyze(fake_exercise).error_code == error_code
+
+
+@pytest.mark.parametrize(
+    ("frames_with_two", "error_code"),
+    [
+        (0, None),
+        (10, None),  # 10 of 100 frames: someone walking past
+        (11, "multiple_people"),  # more than 10%
+        (100, "multiple_people"),
+    ],
+)
+def test_a_second_person_fails_the_video_only_if_often_there(
+    pipeline: dict[str, Any],
+    fake_exercise: str,
+    frames_with_two: int,
+    error_code: str | None,
+) -> None:
+    # 100 frames with someone, plus 20 empty ones that must not count.
+    people = [2] * frames_with_two + [1] * (100 - frames_with_two) + [0] * 20
+    pipeline["keypoints"] = keypoint_data(people=people)
+
+    assert analyze(fake_exercise).error_code == error_code
+
+
+def test_keypoint_data_without_a_people_count_counts_as_one_person(
+    pipeline: dict[str, Any], fake_exercise: str
+) -> None:
+    # Keypoint data saved before version 0.5.0, such as test fixtures.
+    for frame in pipeline["keypoints"]["frames"]:
+        del frame["people"]
+
+    assert analyze(fake_exercise).status == "complete"
 
 
 def test_an_analyzer_crash_returns_analysis_error(

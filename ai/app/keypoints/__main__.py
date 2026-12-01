@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from .extract import DEFAULT_MODEL, extract_keypoints
-from .video import NormalizeError, OverlayError, VideoError, VideoTimeoutError
+from .video import (
+    NormalizeError,
+    OverlayError,
+    VideoError,
+    VideoTimeoutError,
+    VideoTooLongError,
+)
 
 
 def extract(video: Path, out_dir: Path, model: Path) -> dict[str, Any]:
@@ -60,7 +66,13 @@ def main() -> None:
     start = time.perf_counter()
     try:
         data = extract(args.video, args.out, args.model)
-    except (VideoError, VideoTimeoutError, NormalizeError, OverlayError) as error:
+    except (
+        VideoError,
+        VideoTimeoutError,
+        VideoTooLongError,
+        NormalizeError,
+        OverlayError,
+    ) as error:
         sys.exit(f"error: {error}")
     seconds = time.perf_counter() - start
 

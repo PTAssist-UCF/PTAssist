@@ -4,6 +4,8 @@ Names, connections, and confidence settings follow the AI team's prototype
 (ptassist_squat/pose.py on the Jonathan-AI-Test branch).
 """
 
+import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +38,11 @@ CONNECTIONS = (
 )  # fmt: skip
 JOINTS = sorted({name for pair in CONNECTIONS for name in pair})
 
+# MediaPipe looks for up to this many people, only so that a second person can be
+# noticed (the multiple_people check). The landmarks are always the patient's
+# (see choose_person).
+MAX_PEOPLE = 2
+
 # One frame's landmarks: name -> [x, y, visibility, presence].
 Landmarks = dict[str, list[float]]
 
@@ -45,7 +52,7 @@ def create_landmarker(model_path: Path) -> mp.tasks.vision.PoseLandmarker:
     options = mp.tasks.vision.PoseLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(model_path)),
         running_mode=mp.tasks.vision.RunningMode.VIDEO,
-        num_poses=1,
+        num_poses=MAX_PEOPLE,
         min_pose_detection_confidence=0.5,
         min_pose_presence_confidence=0.5,
         min_tracking_confidence=0.5,
@@ -68,16 +75,57 @@ def _score(value: float | None) -> float:
     return 0.0 if value is None else round(float(value), 3)
 
 
+def _center(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    """The average position of a pose's landmarks."""
+    x = sum(point[0] for point in points) / len(points)
+    y = sum(point[1] for point in points) / len(points)
+    return x, y
+
+
+def _box_area(points: Sequence[tuple[float, float]]) -> float:
+    """The area of the box around a pose's landmarks."""
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    return (max(xs) - min(xs)) * (max(ys) - min(ys))
+
+
+def choose_person(poses: Sequence[Sequence[Any]], previous: Landmarks | None) -> int:
+    """Which of MediaPipe's poses is the patient, as an index into `poses`.
+
+    MediaPipe does not keep people in the same order from frame to frame, so this
+    follows the patient: the pose nearest their position in `previous` (their
+    last frame). With no previous frame, it is the largest pose, which is usually
+    the person nearest the camera.
+    """
+    positions = []
+    for pose in poses:
+        positions.append([(float(point.x), float(point.y)) for point in pose])
+
+    if previous is None:
+        areas = [_box_area(points) for points in positions]
+        return areas.index(max(areas))
+
+    last = _center([(values[0], values[1]) for values in previous.values()])
+    distances = [math.dist(_center(points), last) for points in positions]
+    return distances.index(min(distances))
+
+
 def frame_json(
-    index: int, fps: float, result: mp.tasks.vision.PoseLandmarkerResult
+    index: int,
+    fps: float,
+    result: mp.tasks.vision.PoseLandmarkerResult,
+    previous: Landmarks | None = None,
 ) -> dict[str, Any]:
     """One entry of the JSON "frames" list, from a MediaPipe pose result.
 
     x and y are normalized image coordinates, rounded to 4 decimals. landmarks is
-    None when no person was found.
+    None when no person was found, else the patient's: choose_person picks them
+    using `previous`, the patient's landmarks in their last frame. people is how
+    many were found, up to MAX_PEOPLE.
     """
     landmarks = None
     if result.pose_landmarks:
+        patient = choose_person(result.pose_landmarks, previous)
         landmarks = {
             name: [
                 round(float(point.x), 4),
@@ -85,12 +133,13 @@ def frame_json(
                 _score(point.visibility),
                 _score(point.presence),
             ]
-            for name, point in zip(NAMES, result.pose_landmarks[0], strict=True)
+            for name, point in zip(NAMES, result.pose_landmarks[patient], strict=True)
         }
     return {
         "index": index,
         "time_seconds": round(index / fps, 3),
         "landmarks": landmarks,
+        "people": len(result.pose_landmarks),
     }
 
 

@@ -11,8 +11,15 @@ import pytest
 
 from app.analysis.landmarks import Landmark
 from app.analysis_contract import MAX_VIDEO_SECONDS
-from app.keypoints import video
-from app.keypoints.pose import NAMES, draw_skeleton, frame_json
+from app.keypoints import pose, video
+from app.keypoints.pose import (
+    MAX_PEOPLE,
+    NAMES,
+    choose_person,
+    create_landmarker,
+    draw_skeleton,
+    frame_json,
+)
 from app.keypoints.video import (
     OverlayError,
     VideoError,
@@ -190,12 +197,66 @@ def test_frame_json_rounds_scores_and_maps_missing_scores_to_zero() -> None:
     assert tuple(frame["landmarks"]) == NAMES
     assert frame["landmarks"]["left_knee"] == [0.1235, -0.0123, 0.988, 0.0]
     assert Landmark(*frame["landmarks"]["left_knee"]).confidence == 0.0
+    assert frame["people"] == 1
     json.dumps(frame)  # Plain types only.
 
 
 def test_frame_json_without_a_person_has_null_landmarks() -> None:
     frame = frame_json(0, 15, SimpleNamespace(pose_landmarks=[]))
-    assert frame == {"index": 0, "time_seconds": 0.0, "landmarks": None}
+    assert frame == {
+        "index": 0,
+        "time_seconds": 0.0,
+        "landmarks": None,
+        "people": 0,
+    }
+
+
+def person(x: float, height: float) -> list[SimpleNamespace]:
+    """A pose centered at (x, 0.5), `height` tall, as MediaPipe gives it."""
+    points = []
+    for number in range(len(NAMES)):
+        y = 0.5 - height / 2 + height * number / (len(NAMES) - 1)
+        x_offset = 0.05 if number % 2 else -0.05
+        points.append(
+            SimpleNamespace(x=x + x_offset, y=y, visibility=1.0, presence=1.0)
+        )
+    return points
+
+
+def test_without_a_previous_frame_the_largest_person_is_the_patient() -> None:
+    small, large = person(0.2, height=0.3), person(0.7, height=0.8)
+    assert choose_person([small, large], previous=None) == 1
+    assert choose_person([large, small], previous=None) == 0
+
+
+def test_the_patient_is_the_person_nearest_their_last_position() -> None:
+    # The patient (small, at x 0.2) stays the patient even when a larger person
+    # walks closer to the camera and MediaPipe lists them first.
+    patient, passer_by = person(0.2, height=0.3), person(0.7, height=0.8)
+    last_frame = frame_json(0, 15, SimpleNamespace(pose_landmarks=[patient]))
+
+    result = SimpleNamespace(pose_landmarks=[passer_by, patient])
+    frame = frame_json(1, 15, result, last_frame["landmarks"])
+
+    assert frame["people"] == 2
+    assert frame["landmarks"] == last_frame["landmarks"]
+
+
+def test_the_landmarker_looks_for_a_second_person(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Without num_poses above 1, people is never 2 and multiple_people never fires.
+    created = []
+    monkeypatch.setattr(
+        pose.mp.tasks.vision.PoseLandmarker,
+        "create_from_options",
+        lambda options: created.append(options),
+    )
+
+    create_landmarker(Path("pose.task"))
+
+    assert MAX_PEOPLE == 2
+    assert created[0].num_poses == MAX_PEOPLE
 
 
 def test_draw_skeleton_skips_low_confidence_and_out_of_image_joints() -> None:

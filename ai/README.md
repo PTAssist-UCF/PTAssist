@@ -101,7 +101,7 @@ Errors (all in `app/keypoints/video.py`):
 
 Anything else, such as a missing model file, is a bug or setup problem on our side. When ffmpeg fails, its last error line is logged with the input path replaced by `<input>`.
 
-**Too-long videos (prepared for SCRUM-73).** ffmpeg reads at most `MAX_VIDEO_SECONDS` + 1 seconds (`MAX_NORMALIZED_SECONDS`), so an over-long upload is never processed in full. Nothing rejects it yet: until SCRUM-73, the first 121 seconds are analyzed. SCRUM-73 fails a video as `too_long` when `frame_count / fps` in the returned data is above `MAX_VIDEO_SECONDS`; the extra second is what makes that check possible.
+**Too-long videos.** ffmpeg reads at most `MAX_VIDEO_SECONDS` + 1 seconds (`MAX_NORMALIZED_SECONDS`), so an over-long upload is never processed in full. `extract_keypoints` then refuses a normalized video with more than `MAX_FRAMES` (1801) frames before pose detection starts, so a too-long video costs only the ffmpeg step; `POST /analyze` fails it as `too_long`. The extra second is what makes that check possible.
 
 The unit tests check frame timing, cleanup, and the ffmpeg settings. A local iPhone check on October 27, 2026 used a 34.64-second portrait `.MOV` (H.264, 1080 x 1920, about 30 fps). It normalized to 720 x 1280 at 15 fps, with 520 frames. MediaPipe found a person in 497 frames; the missing detections were before and after the exercise movements. Both arms' required joints passed the exercise's confidence and framing checks in all 382 frames spanning the movements.
 
@@ -150,7 +150,7 @@ If ffmpeg or the model file is missing, or ffmpeg cannot read the video, it prin
 | Size | Longer side at most 1280 px (`MAX_SIDE_PIXELS`) | MediaPipe shrinks every image internally, so bigger frames only cost time. Never scaled up; width and height are even. Assumes square pixels, which phone videos always have |
 | Streams | First video stream only | Audio is dropped |
 
-MediaPipe then runs on each frame: the Tasks API `PoseLandmarker` in video mode, one person, and detection, presence, and tracking confidence 0.5, like the prototype on `Jonathan-AI-Test`. Frame timestamps are `round(index * 1000 / 15)` milliseconds.
+MediaPipe then runs on each frame: the Tasks API `PoseLandmarker` in video mode, up to 2 people (`MAX_PEOPLE`, only to notice a second person), and detection, presence, and tracking confidence 0.5, like the prototype on `Jonathan-AI-Test`. The landmarks are the patient's: MediaPipe does not keep people in the same order, so `choose_person` takes the pose nearest the patient's last position, or the largest one when the patient has not been seen in the last 0.75 seconds (`FORGET_PATIENT_SECONDS`). Frame timestamps are `round(index * 1000 / 15)` milliseconds.
 
 **Keypoint JSON.** One object per video (shortened here: each `landmarks` has all 33 names):
 
@@ -159,8 +159,8 @@ MediaPipe then runs on each frame: the Tasks API `PoseLandmarker` in video mode,
   "video": {"width": 1280, "height": 720, "fps": 15.0, "frame_count": 63},
   "model": "pose_landmarker_full.task",
   "frames": [
-    {"index": 0, "time_seconds": 0.0, "landmarks": {"nose": [0.5722, 0.1251, 1.0, 1.0], "left_eye_inner": [0.5783, 0.1156, 1.0, 1.0]}},
-    {"index": 1, "time_seconds": 0.067, "landmarks": null}
+    {"index": 0, "time_seconds": 0.0, "landmarks": {"nose": [0.5722, 0.1251, 1.0, 1.0], "left_eye_inner": [0.5783, 0.1156, 1.0, 1.0]}, "people": 1},
+    {"index": 1, "time_seconds": 0.067, "landmarks": null, "people": 0}
   ]
 }
 ```
@@ -174,6 +174,7 @@ MediaPipe then runs on each frame: the Tasks API `PoseLandmarker` in video mode,
 | `frames[].index` | Frame number, from 0. Frames without a person are kept, so there are no gaps |
 | `frames[].time_seconds` | `index / fps`, rounded to 3 decimals |
 | `frames[].landmarks` | MediaPipe's 33 landmarks by name (`NAMES` in `app/keypoints/pose.py`), or `null` when no person was found |
+| `frames[].people` | How many people MediaPipe found in the frame, up to 2 |
 
 Each landmark is `[x, y, visibility, presence]`:
 
@@ -356,10 +357,12 @@ Real analysis fails with:
 | Error code | When |
 | --- | --- |
 | `video_unreadable` | ffmpeg cannot decode the downloaded file. Its message asks the patient to record again, so it is used for nothing else |
+| `too_short`, `too_long` | The keypoint data is shorter than `MIN_VIDEO_SECONDS` (3) or longer than `MAX_VIDEO_SECONDS` (120) seconds by more than one frame (at 15 fps, under 44 or over 1801 frames). The one frame of slack is because ffmpeg's count can be one off the video's own length. A backstop for the upload endpoint's own check |
 | `no_person` | No frame has a person |
+| `multiple_people` | A second person is in more than 10% (`MAX_SECOND_PERSON_SHARE`) of the frames that have someone in them. Someone walking past briefly does not fail the video |
 | `analysis_error` | The download fails, ffmpeg times out or fails on a readable video (`VideoTimeoutError`, `NormalizeError`), or our own code raises an unexpected error (a bug). It is logged with the session id, never the video link |
 
-The clip length checks (`too_short`, `too_long`) and `multiple_people` are SCRUM-73.
+These checks, in that order, are `input_problem` in `app/main.py`.
 
 ## Logs (SCRUM-83)
 
