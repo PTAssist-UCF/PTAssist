@@ -6,7 +6,7 @@ UCF Senior Design, Group A19. Sponsor: Dr. Md Mahfuzur Rahaman.
 
 ## Scope
 
-**Proof of concept (Fall 2026):** web app for patients and therapists, video upload only, 5 exercises ([names](docs/analysis-result.md#exercise-names)), synthetic and open-source data only. Implementation done by Dec 22, 2026, hard deadline Jan 11, 2027 (sprint dates in [`AGENTS.md`](AGENTS.md#2-status)).
+**Proof of concept (Fall 2026 to January 2027):** web app for patients and therapists, video upload only, 5 exercises ([names](docs/analysis-result.md#exercise-names)), synthetic and open-source data only. Implementation ends with Sprint 7 on Jan 24, 2027 (sprint dates in [`AGENTS.md`](AGENTS.md#2-status)).
 
 **Hosting is on hold:** the sponsor is still deciding where PTAssist will be hosted, so for now everything runs locally with Docker Compose. The Azure plan below is what we build if the sponsor picks Azure.
 
