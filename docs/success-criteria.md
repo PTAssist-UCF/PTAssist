@@ -4,7 +4,7 @@ The accuracy targets each exercise analyzer must meet, how they are measured, an
 
 - The labeled test set (SCRUM-54) is recorded to this page's clip counts, following the [test data plan](test-data-plan.md).
 - The evaluation script (SCRUM-72) computes both numbers for each exercise, from `labels.csv` and the analyzer's results.
-- The analyzers are tuned to meet them in Sprints 3 and 4 (see [Exercise specs](exercises/README.md)).
+- The analyzers are tuned to meet them in Sprint 5 (see [Exercise specs](exercises/README.md)).
 
 ## Targets
 
@@ -95,7 +95,7 @@ The plank has no `too_fast`, because a hold has no reps.
 - With 10 clips, 80% means 8 of 10 clips agree. If 8 of 10 agree, the true agreement could plausibly be anywhere from about 50% to 95% (a 95% confidence interval). Telling 80% apart from 70% reliably would take over 100 clips per exercise.
 - Count accuracy rests on about 50 reps (or 300 seconds) per exercise, so it is steadier. But the reps in one clip come from one person and one camera setup, so they are not independent.
 - The analyzers are tuned on these same clips, so their results here will look better than on new clips. The evaluation report says so.
-- This is enough for a proof of concept: it shows whether each analyzer roughly works, and which errors it misses. If a result sits near a target (for example 7 or 8 clips of 10, or count accuracy between 85% and 95%), record more clips for that exercise in Sprint 4.
+- This is enough for a proof of concept: it shows whether each analyzer roughly works, and which errors it misses. If a result sits near a target (for example 7 or 8 clips of 10, or count accuracy between 85% and 95%), record more clips for that exercise in Sprint 5.
 
 ## Sending to the sponsor
 

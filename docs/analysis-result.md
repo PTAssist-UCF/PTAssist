@@ -148,7 +148,7 @@ Every code and its patient message is in `ERROR_MESSAGES` in the contract file, 
 
 - **Zero reps is not a failure.** If the video is fine but no full rep was seen, the result is complete with `rep_count: 0`.
 - **Rejected uploads are not failures either.** A file that is the wrong type, too large, shorter than 3 seconds, or longer than 2 minutes is refused by the upload endpoint with an HTTP error (SCRUM-44), before any session or result exists. The AI service's `too_short` and `too_long` codes are a backstop for a clip the upload check could not measure.
-- **Catching crashes:** the real pipeline (Sprint 2) will catch a failed download or an unexpected error and return `analysis_error`. Until then, a crash in the AI service is an HTTP 500, which the backend records as `analysis_unavailable`.
+- **Catching crashes:** the pipeline catches a failed download or an unexpected error and returns `analysis_error`. If the AI service still answers with an HTTP error, the backend records it as `analysis_unavailable`.
 
 ## Clip limits and timing
 
@@ -212,7 +212,7 @@ An unknown name fails with `unknown_exercise`. Adding or renaming an exercise ch
 
 ## Versions
 
-`analyzer_version` records which version of the analysis code made a result. When an exercise is tuned (Sprint 4), a score of 75 before and after may not mean the same thing. The version tells them apart, for the evaluation report and to explain jumps on the progress chart.
+`analyzer_version` records which version of the analysis code made a result. When an exercise is tuned (Sprint 5), a score of 75 before and after may not mean the same thing. The version tells them apart, for the evaluation report and to explain jumps on the progress chart.
 
 - There is one version for the whole AI service: `ANALYZER_VERSION` in `ai/app/main.py`, in the form `0.1.0`.
 - Raise it whenever anything that can change a result changes: an exercise's analyzer or thresholds, the shared framework (penalties, scoring, feedback, rep splitting), or the keypoint step (MediaPipe or video normalization). It is now `0.4.0`. Made-up results, for exercises that have no analyzer yet, add `-stub` (`0.4.0-stub`), so they are never mistaken for real ones.

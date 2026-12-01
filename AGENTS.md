@@ -11,7 +11,7 @@ PTAssist is an AI-augmented remote physical therapy platform, built by a 7-perso
 - The system runs **pose estimation**, counts reps, scores form, and writes feedback.
 - The therapist reviews results and progress on a **dashboard**.
 
-**Current scope: proof of concept.** Implementation done by Tue Dec 22, 2026, with a hard deadline of Mon Jan 11, 2027 (schedule in section 2).
+**Current scope: proof of concept.** Implementation ends with Sprint 7 on Sun Jan 24, 2027. After that, Senior Design 2 is presentation and demo work only (schedule in section 2).
 
 - Runs locally only for now: hosting is on hold while the sponsor decides (section 2).
 - Web app only, for patients and therapists.
@@ -25,15 +25,17 @@ PTAssist is an AI-augmented remote physical therapy platform, built by a 7-perso
 
 The project is under active development: each service has working code, and features are added task by task. If a command, file, or folder described here does not exist yet, it is probably part of an open task. Check Jira before creating it.
 
-**Schedule** (set Nov 11, 2026). Sprints are two weeks long, and Jira has the current sprint and its tasks.
+**Schedule** (set Nov 11, 2026; Sprints 6 and 7 added Dec 1, 2026). Sprints are two weeks long, except Sprint 6, which covers the rest of winter break. Jira has the current sprint and its tasks.
 
 | Sprint | Dates | Goal |
 | --- | --- | --- |
-| 3 | Nov 11 to Nov 24 | Locally, a therapist links a patient and assigns a plan, and the patient uploads and sees real results for exercises 1 and 2 |
-| 4 | Nov 25 to Dec 8 | Locally, all 5 exercises work end to end, and every main patient and therapist page exists. Thanksgiving break is Nov 23 to 27 |
-| 5 | Dec 9 to Dec 22 | Feature complete Mon Dec 14, acceptance runs, sign-off Tue Dec 22, then retro and docs |
+| 3 | Nov 11 to Nov 24 | Locally, a therapist links a patient and assigns a plan, and the patient uploads and sees real results for exercises 1 and 2. Exercise 3 started. Work is local until the sponsor decides on hosting |
+| 4 | Nov 25 to Dec 8 | Locally, all 5 exercises are analyzed end to end, every main patient and therapist page exists, and uploads are hardened. No work expected during Thanksgiving break (11/23 to 11/27) |
+| 5 | Dec 9 to Dec 22 | Locally, finish remaining analyzers and pages, tune the exercises, security baseline pass, docs |
+| 6 | Dec 23 to Jan 10 | Buffer and refining over winter break: finish leftovers, fix rough edges, no new features |
+| 7 | Jan 11 to Jan 24 | Final testing and fixes: test the full flow end to end, fix what we find, close out implementation |
 
-Winter break is Dec 10 to Jan 11. Dec 23 to Jan 10 is a buffer for leftovers only, not new work. The hard deadline for implementation is Mon Jan 11, 2027.
+Winter break is Dec 10 to Jan 11. Sprint 6 is the buffer: leftovers and rough edges only, no new features. Implementation ends with Sprint 7 on Sun Jan 24, 2027. After that, Senior Design 2 is presentation and demo work only.
 
 **Hosting is on hold.** The sponsor is still deciding where PTAssist will be hosted, so nothing runs in the cloud and no Azure resources exist. Until the sponsor decides:
 

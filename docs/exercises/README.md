@@ -22,7 +22,7 @@ How a result is shaped (reps, holds, sides, issues, metrics, scores, and feedbac
 
 ### Thresholds are starting values
 
-Every number in a spec is an engineering starting value, taken from the AI team's prototype (`Jonathan-AI-Test` branch) where it had one. **None is a clinical target.** They are tuned against the labeled test set in Sprints 3 and 4. Changing a threshold, penalty, or wording changes results, so raise `ANALYZER_VERSION` in `ai/app/main.py` (see [Versions](../analysis-result.md#versions)).
+Every number in a spec is an engineering starting value, taken from the AI team's prototype (`Jonathan-AI-Test` branch) where it had one. **None is a clinical target.** They are tuned against the labeled test set in Sprint 5. Changing a threshold, penalty, or wording changes results, so raise `ANALYZER_VERSION` in `ai/app/main.py` (see [Versions](../analysis-result.md#versions)).
 
 ### Measuring
 
