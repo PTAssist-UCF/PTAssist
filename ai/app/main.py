@@ -30,9 +30,17 @@ from typing import Any, NoReturn
 
 from fastapi import FastAPI
 
-from app.analysis_contract import AnalysisResult, AnalyzeRequest, Issue, RepResult
+from app.analysis_contract import (
+    MAX_VIDEO_SECONDS,
+    MIN_VIDEO_SECONDS,
+    AnalysisResult,
+    AnalyzeRequest,
+    ErrorCode,
+    Issue,
+    RepResult,
+)
 from app.keypoints.extract import DEFAULT_MODEL, extract_keypoints
-from app.keypoints.video import VideoError
+from app.keypoints.video import VideoError, VideoTooLongError
 from app.logs import configure_logging, session_context
 from app.schemas import HealthResponse
 
@@ -48,7 +56,7 @@ logger = logging.getLogger(__name__)
 # result changes: an exercise's analyzer or thresholds, the shared framework
 # (penalties, scoring, feedback, rep splitting), or the keypoint step (MediaPipe or
 # video normalization). Made-up results add "-stub" to it.
-ANALYZER_VERSION = "0.4.0"
+ANALYZER_VERSION = "0.5.0"
 STUB_VERSION = f"{ANALYZER_VERSION}-stub"
 
 # One analyzer per exercise name (app/analysis/exercises/). None yet: an exercise moves
@@ -73,6 +81,11 @@ MAX_VIDEO_BYTES = 500 * 1024 * 1024  # the backend's default upload limit
 # until the backend gives up on them. Extra requests wait for a free slot.
 MAX_CONCURRENT_ANALYSES = 2
 ANALYSIS_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_ANALYSES)
+
+# A second person must be in more than this share of the frames that have someone
+# in them before a video fails as multiple_people, so someone walking past does
+# not fail it. A starting value, not tuned.
+MAX_SECOND_PERSON_SHARE = 0.1
 
 app = FastAPI(title="PTAssist AI service")
 
@@ -150,9 +163,12 @@ def run_analysis(request: AnalyzeRequest, analyzer: Analyzer) -> AnalysisResult:
             keypoints = extract_keypoints(video, DEFAULT_MODEL)
         except VideoError:
             return AnalysisResult.failed("video_unreadable", ANALYZER_VERSION)
+        except VideoTooLongError:
+            return AnalysisResult.failed("too_long", ANALYZER_VERSION)
 
-    if not any(frame["landmarks"] for frame in keypoints["frames"]):
-        return AnalysisResult.failed("no_person", ANALYZER_VERSION)
+    problem = input_problem(keypoints)
+    if problem is not None:
+        return AnalysisResult.failed(problem, ANALYZER_VERSION)
     return analyzer(keypoints, ANALYZER_VERSION)
 
 
@@ -194,6 +210,34 @@ VIDEO_OPENER = build_video_opener()
 def open_video(url: str, timeout: float) -> Any:
     """Open the video link. Tests replace this to avoid the network."""
     return VIDEO_OPENER.open(url, timeout=timeout)
+
+
+def input_problem(keypoints: Mapping[str, Any]) -> ErrorCode | None:
+    """Why the video cannot be analyzed fairly, or None if it can.
+
+    The length checks back up the upload endpoint's own. ffmpeg's frame count can
+    be one off the video's own length, which the upload check measured, so each
+    limit allows one frame. extract_keypoints already refuses a video over
+    MAX_FRAMES before pose detection, so too_long here is only a backstop.
+    """
+    frame_count = keypoints["video"]["frame_count"]
+    fps = keypoints["video"]["fps"]
+    if frame_count < MIN_VIDEO_SECONDS * fps - 1:
+        return "too_short"
+    if frame_count > MAX_VIDEO_SECONDS * fps + 1:
+        return "too_long"
+
+    frames_with_someone = [frame for frame in keypoints["frames"] if frame["landmarks"]]
+    if not frames_with_someone:
+        return "no_person"
+    # Keypoint data saved before version 0.5.0 has no people count: one person.
+    with_two = 0
+    for frame in frames_with_someone:
+        if frame.get("people", 1) > 1:
+            with_two += 1
+    if with_two > MAX_SECOND_PERSON_SHARE * len(frames_with_someone):
+        return "multiple_people"
+    return None
 
 
 def download(url: str, target: Path) -> None:

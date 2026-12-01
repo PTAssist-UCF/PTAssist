@@ -137,10 +137,10 @@ Every code and its patient message is in `ERROR_MESSAGES` in the contract file, 
 | Code | Recorded by | When |
 | --- | --- | --- |
 | `video_unreadable` | AI service | The downloaded file is damaged or is not a video |
-| `too_short` | AI service | The video is shorter than 3 seconds |
-| `too_long` | AI service | The video is longer than 2 minutes |
+| `too_short` | AI service | The video is shorter than 3 seconds, by more than one frame (see `ai/README.md`) |
+| `too_long` | AI service | The video is longer than 2 minutes, by more than one frame (see `ai/README.md`) |
 | `no_person` | AI service | Nobody was found in the video |
-| `multiple_people` | AI service | More than one person was found in the video |
+| `multiple_people` | AI service | Another person was in the video for much of it (more than 10% of the frames with someone in them), not just walking past |
 | `unknown_exercise` | AI service | The AI service has no analyzer for this exercise name |
 | `analysis_error` | AI service | Our code crashed (a bug), or the video could not be downloaded from storage |
 | `analysis_unavailable` | Backend | The AI service could not be reached, answered with an error, or sent a result that does not match the contract |
@@ -215,7 +215,7 @@ An unknown name fails with `unknown_exercise`. Adding or renaming an exercise ch
 `analyzer_version` records which version of the analysis code made a result. When an exercise is tuned (Sprint 4), a score of 75 before and after may not mean the same thing. The version tells them apart, for the evaluation report and to explain jumps on the progress chart.
 
 - There is one version for the whole AI service: `ANALYZER_VERSION` in `ai/app/main.py`, in the form `0.1.0`.
-- Raise it whenever anything that can change a result changes: an exercise's analyzer or thresholds, the shared framework (penalties, scoring, feedback, rep splitting), or the keypoint step (MediaPipe or video normalization). It is now `0.4.0`. Made-up results, for exercises that have no analyzer yet, add `-stub` (`0.4.0-stub`), so they are never mistaken for real ones.
+- Raise it whenever anything that can change a result changes: an exercise's analyzer or thresholds, the shared framework (penalties, scoring, feedback, rep splitting), or the keypoint step (MediaPipe or video normalization). It is now `0.5.0`. Made-up results, for exercises that have no analyzer yet, add `-stub` (`0.5.0-stub`), so they are never mistaken for real ones.
 - It is null only for failures the backend records itself (`analysis_unavailable`, `analysis_timed_out`), because the backend has no valid result from the AI service. A complete result always has one.
 
 ## Changing the contract

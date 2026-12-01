@@ -19,10 +19,13 @@ TARGET_FPS = 15
 # cost time. Smaller videos are never scaled up.
 MAX_SIDE_PIXELS = 1280
 # ffmpeg stops reading just past the longest video we analyze, so an over-long upload
-# is never processed in full. Nothing rejects it yet: SCRUM-73 fails a video as
-# too_long when its keypoint data holds more than MAX_VIDEO_SECONDS of frames
-# (frame_count / fps). The extra second is what lets that check see "too long".
+# is never processed in full. The extra second is what lets the frame count show
+# that a video is too long.
 MAX_NORMALIZED_SECONDS = MAX_VIDEO_SECONDS + 1
+# The most frames a video we analyze can have. ffmpeg can make one frame more than
+# the video's own length, which the upload check measured, so this allows one
+# extra frame (input_problem in app/main.py allows the same).
+MAX_FRAMES = MAX_VIDEO_SECONDS * TARGET_FPS + 1
 # Normalizing a capped video takes well under a minute on one CPU. This stays well
 # under the backend's 230-second limit, so the failure can still reach it.
 NORMALIZE_TIMEOUT_SECONDS = 120
@@ -46,6 +49,10 @@ class VideoTimeoutError(Exception):
     not be asked to record again. Not a TimeoutError either, because that is an
     OSError, and an `except OSError` for file problems must not catch it.
     """
+
+
+class VideoTooLongError(Exception):
+    """The normalized video has more than MAX_FRAMES frames."""
 
 
 class OverlayError(Exception):
