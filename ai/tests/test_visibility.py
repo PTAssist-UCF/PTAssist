@@ -5,7 +5,7 @@ import math
 import pytest
 
 from app.analysis.geometry import joint_angle
-from app.analysis.landmarks import Landmark
+from app.analysis.landmarks import Landmark, frame_landmarks
 from app.analysis.smoothing import ExponentialSmoother
 from app.analysis.visibility import is_frame_visible, visibility_mask
 
@@ -18,6 +18,20 @@ def visible_frame() -> dict[str, Landmark]:
         "knee": Landmark(0.5, 0.5),
         "ankle": Landmark(0.5, 0.75),
     }
+
+
+def test_a_keypoint_frame_becomes_landmarks_by_name() -> None:
+    joints = {"hip": [0.5, 0.25, 0.9, 0.7], "knee": [0.6, 0.5, 1.0, 0.8]}
+    frame = {"index": 0, "time_seconds": 0.0, "landmarks": joints}
+    assert frame_landmarks(frame) == {
+        "hip": Landmark(0.5, 0.25, visibility=0.9, presence=0.7),
+        "knee": Landmark(0.6, 0.5, visibility=1.0, presence=0.8),
+    }
+
+
+def test_a_frame_without_a_person_has_no_landmarks() -> None:
+    frame = {"index": 1, "time_seconds": 0.067, "landmarks": None}
+    assert frame_landmarks(frame) == {}
 
 
 def test_only_required_joints_affect_visibility() -> None:

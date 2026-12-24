@@ -195,6 +195,9 @@ the AI team's `ptassist_squat` proof of concept on `Jonathan-AI-Test`.
   coordinates. `confidence` is the lower of visibility and presence. The future
   keypoint adapter should supply both scores from the pose provider; missing
   provider scores should be mapped to zero rather than using these defaults.
+- `frame_landmarks(frame)` turns one entry of the keypoint JSON's `frames` into a
+  dictionary of `Landmark` objects by joint name. It is empty when nobody was
+  found, so every required joint counts as missing.
 - `joint_angle(a, joint, b, width, height)` returns the angle at `joint` in
   degrees from 0 to 180. `lean_from_vertical(shoulder, hip, width, height)`
   returns unsigned lean from 0 to 90 degrees. Both scale normalized coordinates
@@ -272,6 +275,8 @@ direction)` waits for the start position, counts only a movement that crosses th
 count threshold and returns to rest, and discards a movement after more than 0.75
 seconds without a valid measurement. Pass each smoothed measurement and its video
 timestamp to `update`; a completed movement returns a `RepWindow`.
+`samples_in_window(samples, window)` then returns that rep's samples (anything
+with a `time`), both ends included, for the form rules.
 
 An exercise analyzer reports `RepObservation` entries with issue codes, timestamps,
 side, and metrics. `build_rep_result` subtracts each issue's penalty once, floors

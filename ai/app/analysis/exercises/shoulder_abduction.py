@@ -93,15 +93,35 @@ class Config:
     pair_within_seconds: float = 1.0
 
     def __post_init__(self) -> None:
-        numbers = [getattr(self, f.name) for f in fields(self)]
-        if not all(math.isfinite(value) for value in numbers):
-            raise ValueError("every setting must be a finite number")
+        # Refuse numbers that a shared helper would refuse later, or that would make a
+        # rule always or never apply.
+        for setting in fields(self):
+            name, value = setting.name, getattr(self, setting.name)
+            if not math.isfinite(value):
+                raise ValueError(f"{name} must be a finite number")
+            if name.endswith("_seconds") and value <= 0:
+                raise ValueError(f"{name} must be more than 0")
+            if name.endswith("_angle") and not 0 < value < 180:
+                raise ValueError(f"{name} must be more than 0 and less than 180")
+        if not 0 < self.excessive_torso_lean_degrees < 90:
+            raise ValueError(
+                "excessive_torso_lean_degrees must be more than 0 and less than 90"
+            )
+        if not 0 <= self.min_landmark_confidence <= 1:
+            raise ValueError("min_landmark_confidence must be from 0 to 1")
+        if not 0 <= self.frame_margin < 0.5:
+            raise ValueError("frame_margin must be at least 0 and less than 0.5")
         if not (
             self.rest_shoulder_angle
             < self.start_shoulder_angle
             <= self.count_shoulder_angle
         ):
             raise ValueError("shoulder angles must satisfy rest < start <= count")
+        # Every counted rep reaches count, so the elbow rule always has frames to check.
+        if self.elbow_check_from_shoulder_angle > self.count_shoulder_angle:
+            raise ValueError(
+                "elbow_check_from_shoulder_angle must be at most count_shoulder_angle"
+            )
 
 
 def load_config(path: Path = CONFIG_PATH) -> Config:

@@ -75,15 +75,17 @@ def landmarks(pose: Pose) -> dict[str, tuple[float, float]]:
 def keypoints(
     keyframes: list[tuple[float, Pose]],
     *,
+    start: Pose = REST,
     hidden: dict[str, tuple[float, float]] | None = None,
     missing: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
     """Sample linear keyframes at 15 fps into the documented keypoint JSON.
 
+    `start` is the pose held before the first keyframe.
     `hidden` maps a joint to a (start, end) time when its confidence is poor.
     `missing` is a (start, end) time with no person at all.
     """
-    times, poses = [0.0, START_SECONDS], [REST, REST]
+    times, poses = [0.0, START_SECONDS], [start, start]
     for duration, pose in keyframes:
         times.append(times[-1] + duration)
         poses.append(pose)

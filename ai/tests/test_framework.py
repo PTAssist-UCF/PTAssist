@@ -2,6 +2,7 @@
 
 import math
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from app.analysis.framework import (
     RepWindow,
     build_hold_result,
     build_rep_result,
+    samples_in_window,
 )
 
 ISSUES = {
@@ -92,6 +94,11 @@ def test_rep_splitter_rejects_invalid_thresholds(
 ) -> None:
     with pytest.raises(ValueError, match=re.escape(message)):
         RepSplitter(*thresholds, direction)  # type: ignore[arg-type]
+
+
+def test_samples_in_window_includes_both_ends_of_the_rep() -> None:
+    samples = [SimpleNamespace(time=time) for time in (0.9, 1.0, 1.5, 2.0, 2.1)]
+    assert samples_in_window(samples, RepWindow(1.0, 2.0)) == samples[1:4]
 
 
 def test_hold_observation_requires_good_form_time() -> None:

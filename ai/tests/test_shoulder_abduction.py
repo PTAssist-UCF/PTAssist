@@ -1,7 +1,7 @@
 """The analyzer on synthetic and real lifts (docs/exercises/shoulder-abduction.md)."""
 
 import json
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -123,6 +123,40 @@ def test_each_form_rule(rep: list, code: str) -> None:
     assert result.feedback == [ISSUES[code].tip]
 
 
+@pytest.mark.parametrize(
+    ("rep", "expected"),
+    [
+        (lift(right=95, lean=17.5), []),
+        (lift(right=95, lean=18.5), ["torso_lean"]),
+        (lift(left=80.5), []),
+        (lift(left=79.5), ["arm_not_high_enough"]),
+        (lift(left=95, elbow=150.5), []),
+        (lift(left=95, elbow=149.5), ["elbow_bent"]),
+    ],
+)
+def test_values_just_either_side_of_18_80_and_150_degrees(
+    rep: list, expected: list[str]
+) -> None:
+    # Held for 0.8 seconds, so the smoothed value settles within 0.01 degrees.
+    assert codes(analyze(rep)) == [expected]
+
+
+@pytest.mark.parametrize(("pause", "expected"), [(54.5, []), (55.5, ["elbow_bent"])])
+def test_the_elbow_is_checked_only_from_55_degrees(
+    pause: float, expected: list[str]
+) -> None:
+    # The arm pauses on the way up while the elbow bends and straightens again.
+    keyframes = [
+        (1.0, Pose(left=pause)),
+        (0.4, Pose(left=pause, elbow=120)),
+        (0.4, Pose(left=pause, elbow=120)),
+        (0.4, Pose(left=pause)),
+        (0.4, Pose(left=pause)),
+        *lift(left=95),
+    ]
+    assert codes(analyze(keyframes)) == [expected]
+
+
 def test_a_both_rep_has_every_issue_of_either_arm_once() -> None:
     # Only the left arm is low; both elbows bend, so elbow_bent must appear once.
     top = Pose(left=70, right=95, elbow=130)
@@ -143,11 +177,11 @@ def handoff(right_hold: float) -> list[tuple[float, Pose]]:
     ]
 
 
-@pytest.mark.parametrize(("right_hold", "expected"), [(0.3, ["too_fast"]), (1.2, [])])
+@pytest.mark.parametrize(("right_hold", "expected"), [(0.3, ["too_fast"]), (1.0, [])])
 def test_too_fast_is_checked_on_the_paired_rep(
     right_hold: float, expected: list[str]
 ) -> None:
-    # The left arm alone always takes under 2 seconds; only the pair's span counts.
+    # Each arm alone always takes under 2 seconds; only the pair's span counts.
     result = analyze(handoff(right_hold))
     assert sides(result) == ["both"]
     assert codes(result) == [expected]
@@ -157,6 +191,27 @@ def test_a_small_lift_is_not_a_rep() -> None:
     result = analyze(lift(left=50) * 2)
     assert result.rep_count == 0
     assert result.form_score is None and result.feedback == [NO_REPS_FEEDBACK]
+
+
+def test_a_wobble_around_60_degrees_counts_once() -> None:
+    # The smoothed angle rises past 60 degrees and falls below it three times.
+    high, low = Pose(left=65), Pose(left=55)
+    wobble = [(1.5, high), (0.5, low), (0.5, high), (0.5, low), (0.5, high)]
+    assert sides(analyze([*wobble, (1.5, REST), (1.0, REST)])) == ["left"]
+
+
+def test_a_clip_starting_with_the_arm_raised_waits_for_the_start_position() -> None:
+    # The arm comes down from 1.0 to 2.6 seconds. The full lift starts at 3.6.
+    keyframes = [(1.6, REST), (1.0, REST), *lift(left=95)]
+    result = analyze(keyframes, start=Pose(left=95))
+    assert sides(result) == ["left"]
+    assert result.reps[0].start_seconds > 3.6
+
+
+def test_a_clip_ending_mid_lift_does_not_count_that_lift() -> None:
+    # The second lift is past the count threshold, but the arm never comes back down.
+    result = analyze(lift(left=95) + [(1.6, Pose(left=95))])
+    assert sides(result) == ["left"]
 
 
 @pytest.mark.parametrize(("gap", "expected"), [(1.0, 1), (0.4, 2)])
@@ -208,6 +263,7 @@ def test_a_config_can_be_passed_in_code() -> None:
     [
         ({"start_shoulder_angle": 20.0}, "shoulder angles"),
         ({"count_shoulder_angle": 30.0}, "shoulder angles"),
+        ({"elbow_check_from_shoulder_angle": 70.0}, "at most count_shoulder_angle"),
         ({"min_rep_seconds": float("nan")}, "finite"),
         ({"shoulder_height": 80.0}, "unexpected keyword"),
     ],
@@ -219,3 +275,35 @@ def test_bad_config_fails_with_a_clear_message(
     path.write_text(json.dumps(change), "utf-8")
     with pytest.raises(ValueError, match=message):
         load_config(path)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("min_landmark_confidence", 1.1),
+        ("frame_margin", 0.5),
+        ("smoothing_tau_seconds", 0.0),
+        ("rest_shoulder_angle", 0.0),
+        ("bent_elbow_angle", 180.0),
+        ("excessive_torso_lean_degrees", 0.0),
+        ("excessive_torso_lean_degrees", 90.0),
+        ("min_rep_seconds", float("nan")),
+        *((setting.name, -1.0) for setting in fields(Config)),
+    ],
+)
+def test_an_out_of_range_setting_is_refused_by_name(name: str, value: float) -> None:
+    with pytest.raises(ValueError, match=f"{name} must be"):
+        replace(Config(), **{name: value})
+
+
+def test_confidence_and_margin_allow_what_is_frame_visible_accepts() -> None:
+    # Both ends of the confidence range, and no margin at all: none of these raise.
+    replace(Config(), min_landmark_confidence=0.0, frame_margin=0.0)
+    replace(Config(), min_landmark_confidence=1.0)
+
+
+def test_the_elbow_check_can_start_at_the_count_threshold() -> None:
+    # The highest it can be: a rep that only just counts still has frames to check.
+    config = replace(Config(), elbow_check_from_shoulder_angle=60.0)
+    result = analyze(lift(left=62, elbow=130), config)
+    assert codes(result) == [["arm_not_high_enough", "elbow_bent"]]
