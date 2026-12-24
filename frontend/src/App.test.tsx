@@ -6,6 +6,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import App from './App';
 import { setTokenGetter } from '@/apiClient';
+import { resultPath } from '@/pages/patient/sessionDisplay';
+import { SQUAT } from '@/pages/patient/testPlan';
+import {
+  COMPLETE_SQUAT,
+  PROGRESS_PATH,
+  SESSIONS_PATH,
+  STUB_REPS_RESULT,
+  fakeResultsApi,
+  pointOf,
+  progressOf,
+  requestsTo,
+  resultApiPath,
+  withResult,
+} from '@/pages/patient/testSessions';
 
 /** The ClerkProvider settings that App.tsx passes, which the fake keeps for the tests. */
 type ClerkSettings = {
@@ -388,20 +402,16 @@ describe('app shell and role navigation', () => {
     expect(progressLink.getAttribute('data-active')).toBe('true');
   });
 
-  it.each([
-    ['patient', '/patient/history', 'Results & History'],
-    ['therapist', '/therapist/progress', 'Progress & Analytics'],
-  ])('shows a "Coming soon" page for the %s page %s', async (role, path, title) => {
+  it('shows a "Coming soon" page for the therapist page /therapist/progress', async () => {
     clerk.isSignedIn = true;
-    api = fakeApi(200, { ...ME, role });
+    api = fakeApi(200, { ...ME, role: 'therapist' });
     vi.stubGlobal('fetch', api);
 
-    renderApp(path);
+    renderApp('/therapist/progress');
 
-    expect(await screen.findByRole('heading', { name: title })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Progress & Analytics' })).toBeDefined();
     expect(screen.getByText('Coming soon.')).toBeDefined();
     // Not the main page of that side.
-    expect(screen.queryByText('My Exercise Plan')).toBeNull();
     expect(screen.queryByText('Assigned Patients')).toBeNull();
   });
 
@@ -540,6 +550,163 @@ describe('plan builder pages', () => {
     expect(paths.some((path) => path.startsWith('/therapist') || path === '/exercises')).toBe(
       false,
     );
+  });
+});
+
+describe('patient detail pages', () => {
+  const PATIENT = {
+    id: '7c2e9a41-3b5d-4f60-8e1a-9d3c5b7f2e04',
+    email: 'sam@example.com',
+    linked_at: '2026-11-11T08:30:00Z',
+  };
+  const SESSION = {
+    id: '9d4f6b83-5e7a-4c1d-8b2f-3a6c8e0d1f57',
+    plan_exercise_id: 'plan-exercise-squat',
+    exercise_name: 'squat',
+    exercise_display_name: 'Squat',
+    status: 'failed',
+    created_at: '2026-11-12T10:00:00Z',
+  };
+  const DETAIL = `/therapist/patients/${PATIENT.id}`;
+  const RESULT = `${DETAIL}/sessions/${SESSION.id}`;
+
+  /**
+   * A fake API that answers by path: GET /me with this role, and the detail pages'
+   * requests. The patient has one session, which failed. Any other path answers 404.
+   */
+  function fakeDetailApi(role: string) {
+    const answers: Record<string, [number, unknown]> = {
+      '/me': [200, { ...ME, role }],
+      '/therapist/patients': [200, [PATIENT]],
+      [`/patients/${PATIENT.id}/sessions`]: [200, [SESSION]],
+      [`/sessions/${SESSION.id}/result`]: [
+        200,
+        {
+          ...SESSION,
+          result: {
+            status: 'failed',
+            rep_count: null,
+            hold_seconds: null,
+            form_score: null,
+            reps: [],
+            feedback: [],
+            error_code: 'no_person',
+            error_message: "We couldn't find a person in your video.",
+            analyzer_version: '0.4.0',
+          },
+        },
+      ],
+    };
+    return vi.fn<typeof fetch>(async (input) => {
+      const path = new URL(String(input)).pathname;
+      const [status, body] = answers[path] ?? [404, { detail: 'Not Found' }];
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+  }
+
+  it("opens a linked patient's sessions at /therapist/patients/:patientId", async () => {
+    clerk.isSignedIn = true;
+    vi.stubGlobal('fetch', fakeDetailApi('therapist'));
+
+    renderApp(DETAIL);
+
+    expect(await screen.findByRole('heading', { name: 'sam@example.com' })).toBeDefined();
+    const open = await screen.findByRole('link', { name: /^Open the Squat session/ });
+    expect(open.getAttribute('href')).toBe(RESULT);
+    // Under Patients in the navigation, not Plan Builder.
+    const navLink = screen.getByRole('link', { name: /patient roster/i });
+    expect(navLink.getAttribute('data-active')).toBe('true');
+    const planBuilder = screen.getByRole('link', { name: /plan builder/i });
+    expect(planBuilder.getAttribute('data-active')).toBeNull();
+  });
+
+  it('opens one session with its result at /therapist/patients/:patientId/sessions/:sessionId', async () => {
+    clerk.isSignedIn = true;
+    vi.stubGlobal('fetch', fakeDetailApi('therapist'));
+
+    renderApp(RESULT);
+
+    expect(await screen.findByRole('heading', { name: 'Squat' })).toBeDefined();
+    expect(await screen.findByText("We couldn't find a person in your video.")).toBeDefined();
+    const navLink = screen.getByRole('link', { name: /patient roster/i });
+    expect(navLink.getAttribute('data-active')).toBe('true');
+  });
+
+  it.each([DETAIL, RESULT])(
+    "keeps a patient out of %s, and sends no therapist's request",
+    async (path) => {
+      clerk.isSignedIn = true;
+      const api = fakeDetailApi('patient');
+      vi.stubGlobal('fetch', api);
+
+      renderApp(path);
+
+      await waitFor(() => expect(window.location.pathname).toBe('/patient'));
+      const paths = api.mock.calls.map(([url]) => new URL(String(url)).pathname);
+      expect(
+        paths.some(
+          (requested) =>
+            requested.startsWith('/therapist') ||
+            requested.startsWith('/patients/') ||
+            requested.startsWith('/sessions/'),
+        ),
+      ).toBe(false);
+    },
+  );
+});
+
+describe('results and history pages', () => {
+  // The patient pages' test data. Its patient is ME, by the same id.
+  const SESSION_RESULT = withResult(COMPLETE_SQUAT, STUB_REPS_RESULT);
+
+  /** A fake API for ME as a patient with one complete session, answering by path. */
+  function fakeHistoryApi(role = 'patient') {
+    return fakeResultsApi({
+      '/me': [[200, { ...ME, role }]],
+      [SESSIONS_PATH]: [[200, [COMPLETE_SQUAT]]],
+      [PROGRESS_PATH]: [[200, progressOf([SQUAT, [pointOf(COMPLETE_SQUAT, STUB_REPS_RESULT)]])]],
+      [resultApiPath(COMPLETE_SQUAT)]: [[200, SESSION_RESULT]],
+    });
+  }
+
+  it("shows the patient's sessions at /patient/history, each linking to its result", async () => {
+    clerk.isSignedIn = true;
+    fakeHistoryApi();
+
+    renderApp('/patient/history');
+
+    expect(await screen.findByRole('heading', { name: 'Results & History' })).toBeDefined();
+    const session = await screen.findByTestId(`session-${COMPLETE_SQUAT.id}`);
+    expect(session.getAttribute('href')).toBe(resultPath(COMPLETE_SQUAT.id));
+    expect(screen.queryByText('Coming soon.')).toBeNull();
+    const navLink = screen.getByRole('link', { name: /results & history/i });
+    expect(navLink.getAttribute('data-active')).toBe('true');
+  });
+
+  it("opens one session's result at /patient/history/:sessionId, still under Results & History", async () => {
+    clerk.isSignedIn = true;
+    fakeHistoryApi();
+
+    renderApp(resultPath(COMPLETE_SQUAT.id));
+
+    expect(await screen.findByRole('heading', { name: 'Squat' })).toBeDefined();
+    expect((await screen.findByTestId('main-value')).textContent).toBe('3');
+    const navLink = screen.getByRole('link', { name: /results & history/i });
+    expect(navLink.getAttribute('data-active')).toBe('true');
+  });
+
+  it("keeps a therapist out of the patient's results, and sends no results request", async () => {
+    clerk.isSignedIn = true;
+    const api = fakeHistoryApi('therapist');
+
+    renderApp(resultPath(COMPLETE_SQUAT.id));
+
+    await waitFor(() => expect(window.location.pathname).toBe('/therapist'));
+    expect(requestsTo(api, resultApiPath(COMPLETE_SQUAT))).toBe(0);
+    expect(requestsTo(api, SESSIONS_PATH)).toBe(0);
   });
 });
 

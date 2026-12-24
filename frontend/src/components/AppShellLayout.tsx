@@ -119,7 +119,15 @@ export default function AppShellLayout({ children }: { children?: ReactNode }) {
                 to="/therapist"
                 label="Patients"
                 description="Patient roster & status"
-                active={location.pathname === '/therapist'}
+                active={
+                  location.pathname === '/therapist' ||
+                  // Also on a patient's detail page and their sessions' results.
+                  matchPath('/therapist/patients/:patientId', location.pathname) !== null ||
+                  matchPath(
+                    '/therapist/patients/:patientId/sessions/:sessionId',
+                    location.pathname,
+                  ) !== null
+                }
                 onClick={close}
               />
               <NavLink
@@ -169,7 +177,11 @@ export default function AppShellLayout({ children }: { children?: ReactNode }) {
                 to="/patient/history"
                 label="Results & History"
                 description="AI feedback & past logs"
-                active={location.pathname === '/patient/history'}
+                active={
+                  location.pathname === '/patient/history' ||
+                  // Also on one session's result page.
+                  matchPath('/patient/history/:sessionId', location.pathname) !== null
+                }
                 onClick={close}
               />
             </Box>
